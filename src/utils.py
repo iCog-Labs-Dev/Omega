@@ -1,5 +1,4 @@
 import sys
-from collections.abc import Iterable
 from pathlib import Path
 
 
@@ -19,8 +18,3 @@ def listAppend(list, item):
 
 def listSlice(list, start, stop=None):
     return list[start:stop]
-
-
-def pyStr(items: Iterable[object]) -> str:
-    """Concatenate the Python string representation of each item."""
-    return "".join(str(item) for item in items)

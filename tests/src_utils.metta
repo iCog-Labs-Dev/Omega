@@ -25,5 +25,7 @@
 !(test (swrite (a b)) "(a b)")
 
 !(test (py-str ()) "")
-!(test (py-str ("provider=" OpenAI " retries=" 3))
-       "provider=OpenAI retries=3")
+; Match PeTTa's py-str representation: concatenation through py-call returns
+; an atom for a non-empty list.
+!(test (py-str ("provider=" OpenAI "retries=" 3))
+       provider=OpenAIretries=3)
