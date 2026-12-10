@@ -165,6 +165,10 @@ jobs:
           TG_CHAT_ID: ${{ env.CHAT_ID }}
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'OpenRouter' }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
+          # Core's own default is 6000, and reasoning and the answer share that
+          # cap. At medium effort the model ran out of room to think and the
+          # answer never came, so the bot runs with more.
+          LLM_MAX_OUTPUT_TOKEN: ${{ vars.LLM_MAX_OUTPUT_TOKEN || '16000' }}
         run: |
           set -euo pipefail
 
@@ -190,6 +194,7 @@ jobs:
               "$TG_BOT_TOKEN" "$TG_CHAT_ID"
             printf 'export LLM_PROVIDER=%q LLM_MODEL=%q\n' \
               "$LLM_PROVIDER" "$LLM_MODEL"
+            printf 'export LLM_MAX_OUTPUT_TOKEN=%q\n' "$LLM_MAX_OUTPUT_TOKEN"
             cat <<'REMOTE'
           set -e
 
@@ -212,6 +217,7 @@ jobs:
           TG_CHAT_ID=${TG_CHAT_ID}
           LLM_PROVIDER=${LLM_PROVIDER}
           LLM_MODEL=${LLM_MODEL}
+          LLM_MAX_OUTPUT_TOKEN=${LLM_MAX_OUTPUT_TOKEN}
           EOF
           chmod 600 "${env_dir}/.env"
 
@@ -324,6 +330,7 @@ jobs:
             TG_CHAT_ID=${TG_CHAT_ID} \
             provider=${LLM_PROVIDER} \
             ${LLM_MODEL:+LLM=${LLM_MODEL}} \
+            maxOutputToken=${LLM_MAX_OUTPUT_TOKEN} \
             ${RELEASE_TAG:+releaseTag=${RELEASE_TAG} releaseRepo=${RELEASE_REPO}} \
             ${profile_arg} \
             showStartupVersion=false \

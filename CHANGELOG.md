@@ -19,6 +19,21 @@ These notes cover what people in the chat, and people running the bot, will
 notice. Core changes that ship in the same image are recorded separately.
 Releases before version numbers are headed by their date tags.
 
+## telegram-v2.1.0
+
+### Added
+
+* Voice replies keep working when Microsoft's Edge voice service fails, times out or sends back no audio. The bot reads the reply with Google's voice instead.
+
+### Fixed
+
+* Fewer "Seems there is a problem, please try again later." replies on questions that need more thought. The bot had run out of room to think before it wrote its answer. It now has more than twice the room.
+
+### Configuration
+
+* The deploy starts the bot with `maxOutputToken=16000` instead of core's default of 6000. Reasoning and the answer share this cap. To change it, set the `LLM_MAX_OUTPUT_TOKEN` repository variable.
+* `aiogram` is pinned to 3.32.0 so it installs on the image's Python 3.11.2.
+
 ## telegram-v2.0.0
 
 ### Fixed

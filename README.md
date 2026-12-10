@@ -214,7 +214,8 @@ The repository needs nine secrets, which `./push-cicd-secrets` sets from a fille
 | `SSH_USER`, `SSH_PRIVATE_KEY` | shared by both |
 
 Optional repository variables: `LLM_PROVIDER` (default `OpenRouter`),
-`LLM_MODEL`, `CORE_REMOTE`, `CORE_REF`, and `RELEASE_NOTES_REPO`, which is set
+`LLM_MODEL`, `LLM_MAX_OUTPUT_TOKEN` (default `16000`; reasoning and the answer
+share it), `CORE_REMOTE`, `CORE_REF`, and `RELEASE_NOTES_REPO`, which is set
 to `iCog-Labs-Dev/Omega` so the deploy leaves publishing to step 3 above.
 
 ---

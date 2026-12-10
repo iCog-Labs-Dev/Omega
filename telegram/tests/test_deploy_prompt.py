@@ -156,3 +156,17 @@ def test_the_bot_does_not_post_cores_version_on_start():
     # staging posted "telegram-core-v1.0.0" to the group. Core skips it for any
     # value but True, and the command line hands it the text "false".
     assert "showStartupVersion=false" in _bot_run_command().split()
+
+
+def test_the_bot_gets_room_to_think_before_answering():
+    # Core caps each reply at 6000 tokens, and reasoning and the answer share
+    # that cap. At medium effort the model spent it all on reasoning and the
+    # answer never came, so the deploy raises it unless a variable says otherwise.
+    assert "maxOutputToken=${LLM_MAX_OUTPUT_TOKEN}" in _bot_run_command().split()
+    with open(_DEPLOY) as handle:
+        workflow = yaml.safe_load(handle)
+    env = {key: value
+           for job in workflow["jobs"].values()
+           for step in job.get("steps", [])
+           for key, value in (step.get("env") or {}).items()}
+    assert env["LLM_MAX_OUTPUT_TOKEN"] == "${{ vars.LLM_MAX_OUTPUT_TOKEN || '16000' }}"
