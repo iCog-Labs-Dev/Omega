@@ -39,10 +39,8 @@
 ; importing lib_llm, whose import initializes the OpenAI client on affected
 ; PeTTa revisions (OMEGA-612 / PeTTa#325).
 (= (py-str-helper () $output) $output)
-(= (py-str-helper $items $output)
-   (let* (($head (car-atom $items))
-          ($tail (cdr-atom $items))
-          ($next (py-call (operator.add $output (py-call (str $head))))))
+(= (py-str-helper (cons $head $tail) $output)
+   (let $next (py-call (operator.add $output (py-call (str $head))))
      (py-str-helper $tail $next)))
 (= (py-str $items) (py-str-helper $items ""))
 
