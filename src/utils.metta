@@ -35,6 +35,15 @@
 (= (string-safe $str)
    (string-replace (string-replace (string-replace $str "\"\"" "_quote_") "\n" "_newline_") "'" "_apostrophe_"))
 
+; Omega-local copy of PeTTa's generic py-str behavior. Keeping it here avoids
+; importing lib_llm, whose import initializes the OpenAI client on affected
+; PeTTa revisions (OMEGA-612 / PeTTa#325).
+(= (py-str-helper () $output) $output)
+(= (py-str-helper (cons $head $tail) $output)
+   (let $next (py-call (operator.add $output (py-call (str $head))))
+     (py-str-helper $tail $next)))
+(= (py-str $items) (py-str-helper $items ""))
+
 (= (get_time_as_string)
    (progn (translatePredicate (format_time (Predicate (string $String)) "%Y-%m-%d %H:%M:%S" (get_time)))
           $String))
