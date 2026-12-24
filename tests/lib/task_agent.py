@@ -62,7 +62,8 @@ def prompt():
 
 def offered(*titles):
     payload = json.loads(agent.requests[-2].messages[-1].content)
-    return [t["title"] for t in payload["open_tasks_latest_first"]] == list(titles)
+    tasks = payload["open_tasks_latest_first"] + payload.get("retired_tasks_latest_first", [])
+    return [t["title"] for t in tasks] == list(titles)
 
 
 def counts():

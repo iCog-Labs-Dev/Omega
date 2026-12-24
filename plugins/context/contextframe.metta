@@ -240,6 +240,9 @@
 ;; TODO: change the current-frame-id getter to this function cfv2-root-current-frame-id.
 ;; Update: the current frame ID is now taken from the root's current frame ID.
 (= (cfv2-make-frame-ref-from-current $frameID $space)
+    (cfv2-make-titled-ref $frameID $space ()))
+
+(= (cfv2-make-titled-ref $frameID $space $title)
     (let $currentFrameID (if (== () $frameID) (cfv2-root-current-frame-id) $frameID)
         (let*
             (
@@ -253,7 +256,7 @@
                 (frameID $currentFrameID) $parentFrameID (space (if (== $space &cfv2-completed-framespace) Completed Active)) $source
                 $priority (status $statusValue) $frameMode
                 (summary (cfv2-compact-limited $historySummary (cfv2PayloadLimit)))
-                $createdAt $updatedAt $completedTimestamp))))
+                $createdAt $updatedAt $completedTimestamp (task-title $title)))))
 
 
 ;; The agent prompt uses cfv2-task-projection. This projection is for explicit inspection.
@@ -418,6 +421,7 @@
       (ConstraintAdded (HistoryEventType StateChange ConstraintAdded))
       (SubFrameCompleted (HistoryEventType Lifecycle FrameCompleted))
       (FrameCompleted (HistoryEventType Lifecycle FrameCompleted))
+      (FrameReopened (HistoryEventType Lifecycle FrameReopened))
       (FrameJunkCleared (HistoryEventType Maintenance FrameJunkCleared))
       ($_ (HistoryEventType Unclassified $event))
    )))
@@ -838,25 +842,25 @@
 
 ;; Save the current frame in active space before loading the selected frame.
 (= (cfv2-load-frame $currentframeID)
-    (let* (
-            ($frameIDAtom (if (== (get-metatype $currentframeID) Grounded) (sread $currentframeID) $currentframeID))
-            ((Frame (frameID $frameID) (parent-frameID $parentID) (source $source)
+    (let $frameIDAtom (if (== (get-metatype $currentframeID) Grounded) (sread $currentframeID) $currentframeID)
+        (cfv2-load-snapshot (cfv2-get-frame $frameIDAtom &cfv2-active-framespace))))
+
+(= (cfv2-load-snapshot $snapshot)
+    (let (Frame (frameID $frameID) (parent-frameID $parentID) (source $source)
                 (priority $priority) (goal-namespace $goalSpace) (status $status)
                 (frame-mode $mode) (hypotheses $hypotheses) (method $methods)
                 (history-summary $historySummary) (modules $modules) (budget $budget)
                 (constraints $constraint) (deliverables $deliverables)
                 (sub-frame-namespace $subFrameSpaceID) (results $result)
                 (created-at $createdAt) (updated-at $updatedAt) (completed-timestamp $completedTimestamp)
-                (completed-summary $completedSummary))
-
-               (cfv2-get-frame $frameIDAtom &cfv2-active-framespace)))
+                (completed-summary $completedSummary)) $snapshot
 
         (if (== $mode (cfv2-root-mode))
             (progn
                ;; Safe offloading frames back to active space when switching frames before they are completed.
                (if  (== () (get-state &cfv2-current-frame-id)) NEW-FRAME-SWITCHING (cfv2-add-and-remove (get-state &cfv2-current-frame-id) (cfv2-current-frame) &cfv2-active-framespace))
 
-               (change-state! &cfv2-current-frame-id $frameIDAtom)
+               (change-state! &cfv2-current-frame-id $frameID)
                (change-state! &cfv2-current-parent-frame-id $parentID)
                (change-state! &cfv2-current-source $source)
                (change-state! &cfv2-current-priority $priority)
@@ -917,7 +921,7 @@
 
 (= (cfv2-check-frame-id (FrameRef (frameID $currentID) $parentFrameID $space
             $source $priority (status $refStatus) $frameMode
-            $summary $createdAt $updatedAt $completedTimestamp)
+            $summary $createdAt $updatedAt $completedTimestamp $_)
             $frameID)
     (if (== $currentID $frameID) True False))
 
@@ -949,7 +953,7 @@
 
 (= (cfv2-check-ref-status (FrameRef $frameID $parentFrameID $space
                 $source $priority (status $currentStatus) $frameMode
-                $summary $createdAt $updatedAt $completedTimestamp)
+                $summary $createdAt $updatedAt $completedTimestamp $_)
                 $status)
     (if (== $currentStatus $status) True False)
 )
@@ -1023,6 +1027,9 @@
       ))
 
 (= (cfv2-complete-current-frame-to-stm $summary)
+   (cfv2-store-stm $summary ()))
+
+(= (cfv2-store-stm $summary $title)
    (if (== (get-state &cfv2-current-frame-id) ())
        (progn
          ;  (log WARNING "context" ("No current frame to complete; root current frame: " (cfv2-root-current-frame-id)))
@@ -1034,7 +1041,7 @@
              (change-state! &cfv2-active-framespace (cfv2-remove-frame (cfv2-root-current-frame-id) &cfv2-active-framespace))
              (change-state! &cfv2-frame-indexspace (cfv2-remove-frame (cfv2-root-current-frame-id) &cfv2-frame-indexspace))
              (cfv2-snapshot-current-frame Completed (cfv2-current-cache-to-frame))
-             (cfv2-index-current-frame () Completed)
+             (cfv2-add-frame-ref (cfv2-make-titled-ref () &cfv2-completed-framespace $title))
              (cfv2-clear-current-frame-cache)
              (cfv2-select-next-frame)
              FRAME-COMPLETED-STORED-STM))))

@@ -16,8 +16,9 @@ Create a task for an independent outcome, including a standalone question or gre
 Give it a stable one-line title in the user's language describing the subject and
 purpose. Omit temporary details like the current draft, price or deadline.
 Reuse an open task for a continuation, correction, requested information, or question
-about that same work. A related subject alone is insufficient. The latest task
-is a hint for conversational references only.
+about that same work. Reuse a retired task only to resume or revise its work.
+Create a separate task for a question about a retired result or a new deliverable.
+A related subject alone is insufficient. Recency is a hint only.
 Clarify if the intended task is ambiguous, or independent work needs separate requests.
 If asked for resolves, use "yes" only if this answers the pending clarification,
 or "no" if the user changed subjects."""
@@ -62,7 +63,10 @@ class TaskRouter:
         self.tasks = {}
         self.pending = None
 
-    def route(self, message, open_frames, max_tokens, reasoning):
+    def title(self, fid):
+        return self.tasks[fid].title
+
+    def route(self, message, open_frames, max_tokens, reasoning, retired_frames=()):
         statuses = dict(open_frames)
         ids = [fid for fid in reversed(self.tasks) if fid in statuses]
         choices = {str(i): fid for i, fid in enumerate(ids, 1)}
@@ -70,6 +74,14 @@ class TaskRouter:
                  for key, fid in choices.items()]
         pending = self.pending
         payload = dict(message=message, open_tasks_latest_first=tasks, pending=pending)
+        # Both lists share one set of temporary IDs. Only open tasks count toward the limit.
+        retired = {fid: title for fid, title in reversed(retired_frames)
+                   if title and fid not in self.tasks and fid not in statuses}
+        if retired:
+            retired_ids = {str(i): fid for i, fid in enumerate(retired, len(choices) + 1)}
+            choices.update(retired_ids)
+            payload["retired_tasks_latest_first"] = [
+                dict(id=key, title=retired[fid]) for key, fid in retired_ids.items()]
         tools = _TOOLS
         if pending:
             tools = [(name, desc, params + ["resolves"]) for name, desc, params in _TOOLS]
@@ -99,6 +111,8 @@ class TaskRouter:
                     context["earlier_clarifications"] = [
                         dict(question=q, answer=a) for q, a in zip(pending[1::2], pending[2::2])]
                 message = json.dumps(context, ensure_ascii=False)
+        if action == "reuse" and value in retired:
+            return ["reopen", [value, retired[value]], message]
         return [action, value, message]
 
     def attach(self, fid, title):

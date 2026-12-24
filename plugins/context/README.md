@@ -7,8 +7,9 @@ independent work, or require clarification.
 ## How a message gets a frame
 
 1. [The router](task_routing.py) normally calls the configured provider once
-   before the normal agent loop. It supplies the message and the open user
-   tasks, most recent first. Each entry has a temporary ID, title and status.
+   before the normal agent loop. It supplies the message and two lists of
+   user tasks, each most recent first. Open tasks include a temporary ID,
+   title and status. Retired tasks include only a temporary ID and title.
    A pending clarification includes the original request, earlier answers
    and the outstanding question. Routing skips Chroma search and relationship
    classification. The [relationship classifier](frame_relation.py) and its
@@ -75,9 +76,14 @@ user frame releases the hot cache and the count exceeds five, Omega moves
 the least recently used eligible frame to completed space. Only frames
 suspended by a completion call qualify. Running, explicitly paused and blocked tasks can
 exceed the limit. Autonomous tasks do not count toward the limit.
-Retirement removes the title from routing and preserves the
-completed frame and its history. Open frames and titles live in the current
-process. Restarting does not reconstruct them.
+
+Retirement saves the title in the frame index. When the router selects a
+retired task for a revision or continuation, Omega moves the same frame
+back to active space with its checkpoint, results and history. The usual
+limit applies again when it releases focus. The router is instructed to
+leave retired work closed for historical questions and new deliverables.
+Frames and titles live in the current process. Restarting does not
+reconstruct them.
 
 ## Configuration
 

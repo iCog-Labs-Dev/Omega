@@ -274,13 +274,23 @@
 
 ; At capacity a mode switch keeps focus. A new request restores Fast mode and task feedback.
 !(request "Hold the demo until the room is confirmed" ("reuse" "5") (("block-task" "Waiting for a room")))
-!(test (py-call (task_agent.offered "Weather" "Packing" "Itinerary" "Expenses" "Engineering demo invitation")) True)
+!(test (py-call (task_agent.offered "Weather" "Packing" "Itinerary" "Expenses"
+                                    "Engineering demo invitation" "Design review invitation")) True)
 !(request "Check my train and book a hotel" ("reuse" "4") (("ctx-add-result" "travel" "6 PM") ("switch-mode")))
 !(test (cfv2-root-mode) Slow)
 !(test (cfv2-root-current-frame-id) (get-state &travel))
 !(test (contains-text (repr (show-completed-framespace)) "Monday at 10 AM") True)
 !(answer-task "Menu")
 !(test (cfv2-root-mode) Fast)
+
+; The older of two retired tasks reopens under its original ID.
+!(request "Move the design review to noon" ("reuse" "7") (("ctx-add-result" "time" "Noon")))
+!(test (cfv2-root-current-frame-id) (get-state &review))
+!(test (prompt-has "Monday at 10 AM") True)
+!(test (get-state &cfv2-current-completed-timestamp) ())
+!(test (contains-text (repr (show-completed-framespace)) "Monday at 10 AM") False)
+!(idle-turn (("complete-goals-stm" "Design review at noon")))
+!(test (is-member ((get-state &review) Suspended) (task-open-frames)) True)
 !(test (cfv2-root-current-frame-id) (get-state &travel))
 !(test (contains-text (get-state &lastresults) "6 PM") True)
 !(test (is-member ((get-state &demo) Blocked) (task-open-frames)) True)

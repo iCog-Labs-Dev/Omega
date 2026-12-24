@@ -3,19 +3,31 @@
    (collapse
       (let* (($refs (cfv2FrameIndexSpace))
              ((FrameRef (frameID $id) $_ (space Active) (source UserDirective)
-                        $_ (status $status) $_ $_ $_ $_ $_)
+                        $_ (status $status) $_ $_ $_ $_ $_ $_)
                 (superpose $refs))
              (True (is-member $status (Active Suspended Blocked))))
          ($id $status))))
 
+;; Retirement moves the title from the open task list into the frame index.
+(= (task-retired-frames)
+   (collapse
+      (let* (($refs (cfv2FrameIndexSpace))
+             ((FrameRef (frameID $id) $_ (space Completed) (source UserDirective)
+                        $_ (status Completed) (frame-mode Fast) $_ $_ $_ $_ (task-title $title))
+                (superpose $refs))
+             (True (!= $title ())))
+         ($id $title))))
+
 (= (task-admit $message)
    (let* (($router (get-state &task-router))
           (($action $choice $input)
-             (py-call (.route $router $message (task-open-frames) (maxOutputToken) (reasoningMode)))))
+             (py-call (.route $router $message (task-open-frames)
+                              (maxOutputToken) (reasoningMode) (task-retired-frames)))))
       (case $action (
          (clarify (task-inform $router $message $choice))
          (create (let (NewframeID $id) (cfv2-create-frame-from-user-message $input)
                     (task-focus $id $choice $input)))
+         (reopen (let ($id $title) $choice (task-reopen $id $title $input)))
          (reuse (task-focus $choice "" $input))))))
 
 (= (task-inform $router $message $text)
@@ -45,13 +57,13 @@
 (= (task-runnable-refs)
    (if (== (cfv2FrameIndexSpace) ()) () (cfv2-frame-refs-by-status Active)))
 
-;; Only an incoming message can reopen suspended or blocked work.
+;; Only an incoming message can resume suspended, blocked or retired work.
 (= (task-request-switch $requested)
    (let $matches
       (collapse
          (let* (($refs (task-visible (task-runnable-refs)))
                 ((FrameRef (frameID $id) $_ (space Active) $_ $_ (status Active)
-                           (frame-mode $mode) $_ $_ $_ $_) (superpose $refs))
+                           (frame-mode $mode) $_ $_ $_ $_ $_) (superpose $refs))
                 (True (== $mode (cfv2-root-mode)))
                 (True (py-call (operator.eq $id $requested))))
             $id))
@@ -100,14 +112,40 @@
       (change-state! &lastsend "")
       (if (!= (get-state &cfv2-current-status) Active) (task-set-status Active) ())
       (py-call (.attach (get-state &task-router) $id $title))
-      (if (!= $title "") $message
-          (let $previous (get-state &task-instruction)
-             (progn
-                (cfv2-record-message-for-current-frame $message)
-                (change-state! &task-instruction
-                   (if (== $previous "") $message
-                       (strings-concat ($previous (newline) $message))))
-                (get-state &task-instruction))))))
+      (if (!= $title "") $message (task-continue $message))))
+
+(= (task-continue $message)
+   (let $previous (get-state &task-instruction)
+      (progn
+         (cfv2-record-message-for-current-frame $message)
+         (change-state! &task-instruction
+            (if (== $previous "") $message
+                (strings-concat ($previous (newline) $message))))
+         (get-state &task-instruction))))
+
+;; Validate the stored frame before interrupting the current task.
+(= (task-retired-snapshot $id)
+   (let* (($frame (cfv2-get-frame $id &cfv2-completed-framespace))
+          (True (is-member (source UserDirective) $frame))
+          (True (is-member (status Completed) $frame))
+          (True (is-member (frame-mode Fast) $frame)))
+      $frame))
+
+(= (task-reopen $id $title $message)
+   (case (collapse (task-retired-snapshot $id)) (
+      (($snapshot) (progn
+         (cfv2-set-root-mode Fast)
+         (task-save-feedback)
+         (cfv2-load-snapshot $snapshot)
+         (task-restore-feedback)
+         (change-state! &cfv2-current-completed-timestamp ())
+         (change-state! &cfv2-current-completed-summary ())
+         (cfv2-update-current-history-summary FrameReopened NewUserRequest)
+         (task-set-status Active)
+         (change-state! &cfv2-completed-framespace (cfv2-remove-frame $id &cfv2-completed-framespace))
+         (py-call (.attach (get-state &task-router) $id $title))
+         (task-continue $message)))
+      ($_ (task-inform (get-state &task-router) $message "The selected task is unavailable.")))))
 
 ;; User work always runs first. Suspended and blocked frames are indexed but
 ;; never selected. Leave a manual mode selection alone until there is work.
@@ -150,7 +188,8 @@
        (let* (($_ (cfv2-set-root-mode Fast))
               ($_ (cfv2-load-frame $id))
               ((TaskCheckpoint $summary) (car-atom (get-state &cfv2-current-results)))
-              (FRAME-COMPLETED-STORED-STM (cfv2-complete-current-frame-to-stm $summary)))
+              ($title (swrite (py-call (.title (get-state &task-router) $id))))
+              (FRAME-COMPLETED-STORED-STM (cfv2-store-stm $summary $title)))
           (py-call (.finish (get-state &task-router) $id)))
        ()))
 
