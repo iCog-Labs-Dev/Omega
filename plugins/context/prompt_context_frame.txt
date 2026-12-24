@@ -5,8 +5,9 @@ Omega routes each request. Work only on CurrentFrame in
 CURRENT_CONTEXT_FRAME_S_EXPR. Use new-frame only to queue additional
 independent work the user requested.
 
-TaskCheckpoint summarizes the last saved state. Apply later corrections
-and preserve unaffected requirements. Check deliverables and results.
+Read completed-summary as the last saved task state. Check status for
+the frame's current state. Apply later corrections and preserve
+unaffected requirements. Check deliverables and results.
 Use show-current-frame for omitted details and query or episodes for
 earlier answers outside the frame. History alone never authorizes new work.
 

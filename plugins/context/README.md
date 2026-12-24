@@ -27,10 +27,9 @@ independent work, or require clarification.
    The agent receives its ordinary prompt, skills, current frame, outstanding
    tool feedback and new instruction. The prompt excludes related frames.
    The task retains the full instructions across tool calls and interruptions
-   until the agent saves a checkpoint or completes the task. Idle iterations
-   skip routing.
-   The prompt keeps the latest checkpoint. It selects the most recent results
-   that fit the budget and displays them in chronological order. Older results
+   until the agent pauses, blocks or finishes the request. Idle iterations
+   skip routing. The prompt includes the latest task summary and the most
+   recent results that fit the budget, in chronological order. Older results
    remain in the frame until cleared.
 
 Use task routing with one user in a private conversation per Omega instance.
@@ -60,12 +59,16 @@ show only autonomous frames.
 | `send` | Deliver a progress update or answer. Sending alone leaves the frame active and focused. |
 | `suspend-task` | Protect unfinished work that the user deliberately paused. |
 | `block-task` | Protect work waiting for specific input or approval. |
-| `complete-goals-stm` or `complete-goals-ltm` | Checkpoint and suspend the user frame. For an autonomous task, complete its frame. The LTM variant also saves reusable memory. |
+| `complete-goals-stm` or `complete-goals-ltm` | Save the summary and suspend the user frame. For an autonomous task, complete its frame. The LTM variant also saves reusable memory. |
 
 The prompt asks the agent to send the answer and request completion in the
 same batch when the work is done. The frame engine applies an explicit
 transition after the batch succeeds, even if the agent made no `send` call.
 The agent can also continue work after a reply and finish later.
+
+When a user task pauses, blocks or finishes a request, `completed-summary`
+holds the latest saved state. Clearing results preserves this summary.
+The frame's `status` determines whether it is complete.
 
 Suspended and blocked frames stay in active space. A matching message
 restores the same frame by ID and refreshes its recency. Independent work
@@ -79,7 +82,7 @@ exceed the limit. Autonomous tasks do not count toward the limit.
 
 Retirement saves the title in the frame index. When the router selects a
 retired task for a revision or continuation, Omega moves the same frame
-back to active space with its checkpoint, results and history. The usual
+back to active space with its summary, results and history. The usual
 limit applies again when it releases focus. The router is instructed to
 leave retired work closed for historical questions and new deliverables.
 Frames and titles live in the current process. Restarting does not

@@ -155,19 +155,19 @@
 !(idle-turn (("clear-frame-junk" "Recalculate")))
 !(test (prompt-has "Final ceiling 4100") True)
 !(test (prompt-has "NO NEW USER INPUT") True)
-!(test (get-state &cfv2-current-results) ((TaskCheckpoint "Original cap 5000")))
+!(test (get-state &cfv2-current-results) ())
 
-; Sending alone keeps focus. Only explicit completion replaces the checkpoint.
+; Clearing results and sending a reply preserve the last saved summary.
 !(idle-turn (("send" "Revised budget 4100")))
 !(test (contains-text (py-call (task_agent.last_reply)) "Revised budget 4100") True)
 !(test (cfv2-root-current-frame-id) (get-state &cap))
 !(test (get-state &cfv2-current-status) Active)
-!(test (get-state &cfv2-current-results) ((TaskCheckpoint "Original cap 5000")))
+!(test (get-state &cfv2-current-completed-summary) "Original cap 5000")
 !(change-state! &before-count (py-call (task_agent.replies)))
 !(idle-turn (("complete-goals-stm" "Ceiling 4100 with travel")))
 !(test (py-call (task_agent.replies)) (get-state &before-count))
 !(test (is-member ((get-state &cap) Suspended) (task-open-frames)) True)
-!(test (contains-text (repr (cfv2-get-frame (get-state &cap) &cfv2-active-framespace)) "Ceiling 4100 with travel") True)
+!(test (is-member (completed-summary "Ceiling 4100 with travel") (cfv2-get-frame (get-state &cap) &cfv2-active-framespace)) True)
 !(test (get-state &task-instruction) "")
 !(idle-turn (("send" "North exit") ("complete-goals-stm" "North exit")))
 !(test (prompt-has "Final ceiling 4100") False)
@@ -208,11 +208,12 @@
 !(test (is-member ((get-state &report) Suspended) (task-open-frames)) True)
 !(test (py-call (task_agent.replies)) (+ 1 (get-state &before-count)))
 
-; The prompt clips older drafts without deleting them from the frame.
+; The prompt keeps the summary even when it clips older drafts.
+!(change-state! &cfv2-current-completed-summary "Approved total 4100")
 !(change-state! &cfv2-current-results
-    ((TaskCheckpoint "Keep this checkpoint") (Entry "old" (py-call (task_agent.correction)))
+    ((Entry "old" (py-call (task_agent.correction)))
      (Entry "old" (py-call (task_agent.correction))) (Entry "latest" "New total")))
-!(test (contains-text (contextFrameForPrompt) "Keep this checkpoint") True)
+!(test (contains-text (contextFrameForPrompt) "Approved total 4100") True)
 !(test (contains-text (contextFrameForPrompt) "New total") True)
 !(test (contains-text (contextFrameForPrompt) "Invoice 1") False)
 !(test (results-have "Invoice 1") True)
@@ -268,7 +269,7 @@
 !(test (size-atom (task-open-frames)) 5)
 !(test (size-atom (cfv2-frame-refs-by-status Completed)) 1)
 !(test (is-member ((get-state &demo) Suspended) (task-open-frames)) True)
-!(test (contains-text (repr (cfv2-get-frame (get-state &review) &cfv2-completed-framespace)) "Monday at 10 AM") True)
+!(test (is-member (completed-summary "Monday at 10 AM") (cfv2-get-frame (get-state &review) &cfv2-completed-framespace)) True)
 !(test (size-atom (cfv2-get-frame-events (get-state &review) Lifecycle)) 1)
 !(test (cfv2-root-current-frame-id) (get-state &auto))
 
@@ -287,6 +288,7 @@
 !(request "Move the design review to noon" ("reuse" "7") (("ctx-add-result" "time" "Noon")))
 !(test (cfv2-root-current-frame-id) (get-state &review))
 !(test (prompt-has "Monday at 10 AM") True)
+!(test (get-state &cfv2-current-completed-summary) "Monday at 10 AM")
 !(test (get-state &cfv2-current-completed-timestamp) ())
 !(test (contains-text (repr (show-completed-framespace)) "Monday at 10 AM") False)
 !(idle-turn (("complete-goals-stm" "Design review at noon")))

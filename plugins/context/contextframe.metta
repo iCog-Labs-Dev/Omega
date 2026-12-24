@@ -217,13 +217,10 @@
         (completed-summary (get-state &cfv2-current-completed-summary)))
           ))
 
-;; A pause replaces the checkpoint, but saved results can span many revisions.
 (= (cfv2-prompt-results $results)
    (let $text (repr $results)
       (if (<= (string_length $text) (cfv2LastResultsLimit)) $results
-          (let* (($checkpoint (filter-atom $results $item (== (car-atom $item) TaskCheckpoint)))
-                 ($recent (py-call (frame_helpers.cfv2_recent_results $text (cfv2LastResultsLimit)))))
-             (append $checkpoint ((RecentResults $recent)))))))
+          ((RecentResults (py-call (frame_helpers.cfv2_recent_results $text (cfv2LastResultsLimit))))))))
 
 (= (frame-for-prompt)
    (if (== (cfv2-root-current-frame-id) ()) NO-CURRENT-FRAME-SET
@@ -1069,9 +1066,7 @@
        NO-CURRENT-FRAME-TO-CLEAR
        (progn
           (change-state! &cfv2-current-hypotheses ())
-          (change-state! &cfv2-current-results
-             (filter-atom (get-state &cfv2-current-results) $entry
-                (== (car-atom $entry) TaskCheckpoint)))
+          (change-state! &cfv2-current-results ())
           (cfv2-update-current-history-summary FrameJunkCleared $summary)
           (cfv2-touch-current-frame)
          ;  (cfv2-snapshot-current-frame Active (cfv2-current-cache-to-frame))

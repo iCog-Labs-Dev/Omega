@@ -139,7 +139,6 @@
          (cfv2-load-snapshot $snapshot)
          (task-restore-feedback)
          (change-state! &cfv2-current-completed-timestamp ())
-         (change-state! &cfv2-current-completed-summary ())
          (cfv2-update-current-history-summary FrameReopened NewUserRequest)
          (task-set-status Active)
          (change-state! &cfv2-completed-framespace (cfv2-remove-frame $id &cfv2-completed-framespace))
@@ -181,13 +180,13 @@
                (progn (change-state! &task-transition Conflict)
                       (Error () "Choose one task state per turn."))))))
 
-;; The cache is free between saving a user checkpoint and scheduling more work.
+;; The cache is free after pausing a user task and before scheduling more work.
 ;; Retirement stores the frame without declaring the underlying goal satisfied.
 (= (task-retire $id)
    (if (is-member ($id Suspended) (task-open-frames))
        (let* (($_ (cfv2-set-root-mode Fast))
               ($_ (cfv2-load-frame $id))
-              ((TaskCheckpoint $summary) (car-atom (get-state &cfv2-current-results)))
+              ($summary (get-state &cfv2-current-completed-summary))
               ($title (swrite (py-call (.title (get-state &task-router) $id))))
               (FRAME-COMPLETED-STORED-STM (cfv2-store-stm $summary $title)))
           (py-call (.finish (get-state &task-router) $id)))
@@ -195,10 +194,7 @@
 
 (= (task-pause $id $state $summary)
    (progn
-      (change-state! &cfv2-current-results
-         (cons (TaskCheckpoint $summary)
-            (filter-atom (get-state &cfv2-current-results) $entry
-               (!= (car-atom $entry) TaskCheckpoint))))
+      (change-state! &cfv2-current-completed-summary $summary)
       (if (== $state LTM) (remember (cfv2-frame-memory TaskCheckpoint LTM $summary)) ())
       (task-set-status (if (== $state Blocked) Blocked Suspended))
       (cfv2-clear-current-frame-cache)
