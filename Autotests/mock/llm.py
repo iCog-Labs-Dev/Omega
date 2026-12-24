@@ -6,6 +6,7 @@ try:
 except ImportError:
     from rpc import Rpc, IPCClient, IPCServer
 from contextlib import contextmanager
+import json
 import re
 import threading
 import ast
@@ -63,6 +64,15 @@ class LlmMockAgent:
     def chat(self, request):
         if isinstance(request, str):
             return self._legacy_chat(request)
+        # Legacy test requests start independent tasks. Admission must not consume
+        # the registered worker answer or count as a delivery.
+        if all(request.has_tool(name) for name in ("create", "reuse", "clarify")):
+            payload = json.loads(request.messages[-1].content)
+            title = " ".join(payload["message"].split())[:160]
+            args = {"title": title}
+            if payload.get("pending"):
+                args["resolves"] = "no"
+            return self._make_llm_response([("create", args)])
         # Only the focused frame can answer; admitted but unfocused work waits.
         for message in request.messages:
             if message.role == "system":
