@@ -1,7 +1,7 @@
 """Use the real provider validator with synthetic routing decisions."""
 import json
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 
 import pytest
 
@@ -64,6 +64,14 @@ def test_running_blocked_and_deliberately_paused_tasks_survive_pressure(router):
     assert router.release("report", "STM") == ["report"]
 
 
+def test_retry_recovers_without_asking_the_user(router):
+    chat = providers._llmprovider.chat
+    chat.side_effect = [providers.LLMResponse().with_error("Unavailable"), DEFAULT]
+    assert route(router, [("create", {"title": "Trip"})]) == ["create", "Trip", "Update"]
+    assert chat.call_count == 2
+    assert not router.pending
+
+
 @pytest.mark.parametrize("calls", [
     [], [("send", {"content": "unexpected"})], [("create", {"title": "   "})],
     [("create", {"title": "one\ntwo"})], [("create", {"title": "a" * 161})],
@@ -74,7 +82,9 @@ def test_running_blocked_and_deliberately_paused_tasks_survive_pressure(router):
 def test_invalid_decision_never_selects_or_changes_a_task(router, calls):
     router.attach("existing", "Weekly report")
     before = router.tasks.copy()
-    assert route(router, calls, frames=[("existing", "Active")])[0] == "clarify"
+    action, question, _ = route(router, calls, frames=[("existing", "Active")])
+    assert providers._llmprovider.chat.call_count == 2
+    assert action == "clarify" and router.pending == ["Update", question]
     assert router.tasks == before
 
 

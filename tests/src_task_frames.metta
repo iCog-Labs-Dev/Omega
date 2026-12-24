@@ -187,18 +187,20 @@
 !(test (contains-text (repr (get-state &error)) "Test failure") True)
 !(test (cfv2-root-current-frame-id) (get-state &report))
 
-; A rejected ID and failed clarification leave work intact and permit an identical retry.
+; Two invalid routes keep the request pending. A failed follow-up must not erase it.
 !(change-state! &before (cfv2-current-frame))
 !(change-state! &open-before (task-open-frames))
+!(py-call (task_agent.batch ("reuse" "99")))
 !(request "Check this draft" ("reuse" "99") ())
 !(test (== (cfv2-current-frame) (get-state &before)) True)
 !(test (task-open-frames) (get-state &open-before))
 !(py-call (task_agent.fail_delivery))
-!(request "Check this draft" ("clarify" "Which draft?") ())
+!(request "The project plan" ("clarify" "Which version?" "yes") ())
 !(test (cfv2-root-current-frame-id) (get-state &report))
 !(change-state! &before-count (py-call (task_agent.replies)))
-!(request "Check this draft" ("create" "Document check") (("complete-goals-stm" "Checked")))
+!(request "The project plan" ("create" "Document check" "yes") (("complete-goals-stm" "Checked")))
 !(test (prompt-has "Check this draft") True)
+!(test (prompt-has "The project plan") True)
 !(test (is-member ((get-state &cfv2-last-admitted-frame-id) Suspended) (task-open-frames)) True)
 !(test (py-call (task_agent.replies)) (get-state &before-count))
 !(test (cfv2-root-current-frame-id) (get-state &report))

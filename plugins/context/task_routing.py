@@ -77,11 +77,14 @@ class TaskRouter:
             providers.llmRequestMessage("system", _POLICY),
             [providers.llmRequestMessage("user", json.dumps(payload, ensure_ascii=False))],
             max_tokens, reasoning, providers.getTools(tools))
-        choice = _decision(providers.llmProviderChat(request), choices)
-        if not choice:
-            logger.warning("Rejected invalid task routing response")
-            return ["clarify", "I couldn't identify the task. Please resend the request with its subject.",
-                    message]
+        for _ in range(2):
+            choice = _decision(providers.llmProviderChat(request), choices)
+            if choice:
+                break
+        else:
+            logger.warning("No valid task routing decision after two attempts")
+            # Keep the whole exchange available for the next routing decision.
+            choice = ("clarify", "Which task is this for, or should I start a new one?", bool(pending))
 
         action, value, resolves = choice
         # Preserve the original request and each question/answer without nesting JSON.
@@ -127,6 +130,6 @@ class TaskRouter:
             return True
         except Exception:
             if self.pending and self.pending[-1] == text:
-                self.pending = None
+                self.pending = self.pending[:-2] or None
             logger.exception("Unable to deliver task clarification")
             return False

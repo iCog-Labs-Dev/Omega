@@ -6,7 +6,7 @@ independent work, or require clarification.
 
 ## How a message gets a frame
 
-1. [The router](task_routing.py) makes one call to the configured provider
+1. [The router](task_routing.py) normally calls the configured provider once
    before the normal agent loop. It supplies the message and the open user
    tasks, most recent first. Each entry has a temporary ID, title and status.
    A pending clarification includes the original request, earlier answers
@@ -16,10 +16,12 @@ independent work, or require clarification.
 2. The provider proposes one action. `create` supplies a short title, even for
    a standalone question. `reuse` selects an offered ID. Titles can coincide
    and stay stable through corrections. `clarify` asks the user directly,
-   without changing focus or running the worker. Invalid choices also leave
-   frames alone. A clarification is carried into execution only when the
-   router identifies a response to it. If delivery fails, the loop keeps
-   running. The user can retry the same message after a clarification.
+   without changing focus or running the worker. If the provider returns
+   an error or invalid decision, the router retries once. If both attempts
+   fail, Omega keeps the request pending and asks which task it belongs to.
+   A reply carries the original request into execution only when the router
+   identifies it as an answer to the clarification. If the question cannot
+   be delivered, any earlier pending clarification stays in place.
 3. [The scheduler](task_frames.metta) focuses just the selected frame.
    The agent receives its ordinary prompt, skills, current frame, outstanding
    tool feedback and new instruction. The prompt excludes related frames.
