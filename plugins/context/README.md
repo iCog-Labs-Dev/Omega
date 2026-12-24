@@ -1,47 +1,98 @@
 # Context frames
 
-This plugin supplies frame-based working context, frame management tools, and
-frame result recording. It owns the frame state, Python helpers, relation
-backend, and runtime prompt in this directory.
+Enabling `contextFrame` gives each task its own working frame. There is no
+separate ownership setting. A new message can continue a task, start
+independent work, or require clarification.
 
-Relationship classification requests JSON text through the selected provider's
-configured connection, without defining a tool. The plugin parses the response;
-classification failures are logged and leave the new frame without relations.
-Query IDs must match the submitted frame. Retrieved candidates use current-session
-status and results when available; retrieval still uses the stored embeddings.
+## How a message gets a frame
 
-The prompt includes compact content from up to five distinct frames linked from
-the current frame. Working context covers `ContinuationOf`, `FollowUp`,
-`DuplicateOf`, `SubgoalOf` and `ParentOf`. Dependency context (`DependsOn`,
-`Blocks`) supplies task descriptions, status, results and summaries without
-adopting goals or constraints. Reference context (`SameProject`,
-`SameFailureCluster`, `Supersedes`) omits goals, constraints and deliverables;
-`Supersedes` also omits history to avoid carrying earlier directives forward.
-`RelatedButSeparate`, `Unrelated` and unknown classes are excluded. For conflicting
-labels on one pair, exclusion takes precedence, followed by `Supersedes`, then
-Working, Dependency and Reference context.
+1. [The router](task_routing.py) makes one call to the configured provider
+   before the normal agent loop. It supplies the message and the open user
+   tasks, most recent first. Each entry has a temporary ID, title and status.
+   A pending clarification includes the original request, earlier answers
+   and the outstanding question. Routing skips Chroma search and relationship
+   classification. The [relationship classifier](frame_relation.py) and its
+   tests remain available separately.
+2. The provider proposes one action. `create` supplies a short title, even for
+   a standalone question. `reuse` selects an offered ID. Titles can coincide
+   and stay stable through corrections. `clarify` asks the user directly,
+   without changing focus or running the worker. Invalid choices also leave
+   frames alone. A clarification is carried into execution only when the
+   router identifies a response to it. If delivery fails, the loop keeps
+   running. The user can retry the same message after a clarification.
+3. [The scheduler](task_frames.metta) focuses just the selected frame.
+   The agent receives its ordinary prompt, skills, current frame, outstanding
+   tool feedback and new instruction. The prompt excludes related frames.
+   The task retains the full instructions across tool calls and interruptions
+   until the agent saves a checkpoint or completes the task. Idle iterations
+   skip routing.
+   The prompt keeps the latest checkpoint. It selects the most recent results
+   that fit the budget and displays them in chronological order. Older results
+   remain in the frame until cleared.
 
-Related content retains its source frame, status and relation direction.
-Composition does not merge goals, change focus or complete related frames. It uses
-the current session's active and completed frame spaces; links to older Chroma
-sketches without a full frame in those spaces do not contribute content.
-Related history includes recorded tool batches, including the batch that completed
-the frame.
+Use task routing with one user in a private conversation per Omega instance.
+The router shares one list of tasks and one pending clarification across all
+messages accepted by the configured channel. In a shared chat or across
+multiple chats, a message could resume another user's work.
+
+## Lifecycle
+
+Only one task occupies the hot cache. User tasks run in Fast mode ahead of
+Slow autonomous work. An interruption saves the current task and its tool
+feedback. The scheduler resumes runnable work when the foreground task
+releases focus. With no runnable work, the agent can start an autonomous
+task through `new-autonomous-frame`. The prompt tells the agent to stay
+quiet during idle inspection and autonomous goal creation. Tools can still
+send status messages during execution.
+
+`show-frame-index`, `show-active-framespace` and `show-completed-framespace`
+show user frames during user work. During autonomous work or idle time they
+show only autonomous frames.
+
+| Agent action | What happens after the current tool batch |
+| --- | --- |
+| `new-frame` | Queue an additional independent user request. The description supplies the title. The current task keeps focus. This requires an active user task. |
+| `switch-frame` | Call alone to switch to a visible Active frame in the current mode. Each task keeps its own feedback. Suspended and blocked work requires new input. |
+| `switch-mode` | Toggle Fast/Slow mode without changing focus. New user input still takes priority. |
+| `send` | Deliver a progress update or answer. Sending alone leaves the frame active and focused. |
+| `suspend-task` | Protect unfinished work that the user deliberately paused. |
+| `block-task` | Protect work waiting for specific input or approval. |
+| `complete-goals-stm` or `complete-goals-ltm` | Checkpoint and suspend the user frame. For an autonomous task, complete its frame. The LTM variant also saves reusable memory. |
+
+The prompt asks the agent to send the answer and request completion in the
+same batch when the work is done. The frame engine applies an explicit
+transition after the batch succeeds, even if the agent made no `send` call.
+The agent can also continue work after a reply and finish later.
+
+Suspended and blocked frames stay in active space. A matching message
+restores the same frame by ID and refreshes its recency. Independent work
+gets a separate frame. When the hot cache is free, autonomous work can resume.
+
+Omega uses a soft limit of five open user frames per instance. When a
+user frame releases the hot cache and the count exceeds five, Omega moves
+the least recently used eligible frame to completed space. Only frames
+suspended by a completion call qualify. Running, explicitly paused and blocked tasks can
+exceed the limit. Autonomous tasks do not count toward the limit.
+Retirement removes the title from routing and preserves the
+completed frame and its history. Open frames and titles live in the current
+process. Restarting does not reconstruct them.
+
+## Configuration
 
 The [entry point](context.metta) handles plugin startup and configuration.
 [contextframe.metta](contextframe.metta) owns frame state and operations;
 [contextframeskill.metta](contextframeskill.metta) registers the frame tools
 and provides their wrappers and usage guidance.
 
-Context frames are disabled by default. The interactive launcher asks whether
-to enable them. For an explicit startup selection, use:
+The interactive launcher asks whether to enable context frames. To start
+with frames and task ownership enabled, run
 
 ```sh
 scripts/omega start -d omega:dev -p OpenAI -t telegram --context-frame enabled
 ```
 
 Use `--context-frame disabled` for ordinary conversation history and direct
-user messages. Changing the selection requires restarting Omega; existing
+user messages. Changing the selection requires restarting Omega. Existing
 containers retain their startup selection.
 
 When enabled, a missing or broken frame dependency stops startup and reports
