@@ -217,17 +217,25 @@
         (completed-summary (get-state &cfv2-current-completed-summary)))
           ))
 
+;; A pause replaces the checkpoint, but saved results can span many revisions.
+(= (cfv2-prompt-results $results)
+   (let $text (repr $results)
+      (if (<= (string_length $text) (cfv2LastResultsLimit)) $results
+          (let* (($checkpoint (filter-atom $results $item (== (car-atom $item) TaskCheckpoint)))
+                 ($recent (py-call (frame_helpers.cfv2_recent_results $text (cfv2LastResultsLimit)))))
+             (append $checkpoint ((RecentResults $recent)))))))
+
 (= (frame-for-prompt)
    (if (== (cfv2-root-current-frame-id) ()) NO-CURRENT-FRAME-SET
       (let* (((Frame $frameID $parentFrameID $source $priority $goalNamespace $status $frameMode $hypotheses $method $historySummary
-                     $modules $budget $constraints $deliverables $subFrameNamespace $results $createdAt $updatedAt $completedTimestamp $completedSummary)
+                     $modules $budget $constraints $deliverables $subFrameNamespace (results $results) $createdAt $updatedAt $completedTimestamp $completedSummary)
             (cfv2-current-frame))
          ; ($_ (log DEBUG "context" ("Current frame for prompt: " $frameID))) ;; enable for debug
          )
 
          (Frame $frameID $parentFrameID $source $priority $goalNamespace
                $status $frameMode $historySummary $deliverables $subFrameNamespace
-               $results $createdAt $updatedAt $completedTimestamp $completedSummary))))
+               (results (cfv2-prompt-results $results)) $createdAt $updatedAt $completedTimestamp $completedSummary))))
 
 ;; TODO: change the current-frame-id getter to this function cfv2-root-current-frame-id.
 ;; Update: the current frame ID is now taken from the root's current frame ID.
