@@ -6,7 +6,8 @@ import providers
 FRAME_TOOLS = {
     'new-frame', 'new-autonomous-frame', 'switch-mode', 'switch-frame',
     'send_probe', 'show-root-frame', 'show-current-frame', 'show-frame-index',
-    'show-active-framespace', 'show-completed-framespace', 'show-frame-relation',
+    'show-active-framespace', 'show-completed-framespace',
+    'suspend-task', 'block-task',
     'ctx-add-hypothesis', 'ctx-add-result', 'complete-goals-stm',
     'complete-goals-ltm', 'clear-frame-junk',
 }
@@ -19,11 +20,11 @@ def prepare_prompt_renderer():
 
 def block_frame_backend_import():
     """Simulate an unavailable backend for the startup-failure test."""
-    sys.modules['frame_relation'] = None
+    sys.modules['task_routing'] = None
 
 
 def unblock_frame_backend_import():
-    sys.modules.pop('frame_relation', None)
+    sys.modules.pop('task_routing', None)
 
 
 def result_call(tools):
@@ -43,7 +44,8 @@ def has_completion_tool(tools):
 
 
 def has_all_frame_tools(tools):
-    return FRAME_TOOLS <= {tool.name for tool in tools}
+    names = {tool.name for tool in tools}
+    return FRAME_TOOLS <= names and "show-frame-relation" not in names
 
 
 def is_frame_tool(name):

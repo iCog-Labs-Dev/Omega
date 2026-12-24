@@ -21,6 +21,7 @@
                (joinPath ((py-call (helper.projectRootDirectory)) memory)))
           (change-state! &prevmsg "")
           (change-state! &lastresults "")
+          (change-state! &preserve-tool-errors False)
           (change-state! &loops (maxNewInputLoops))
           (initContext)
           (messagesClear)
@@ -66,6 +67,13 @@
                                  True)))))
       ($else False))))
 
+; Keep returned tool errors visible to the user task's transition guard.
+(= (execute-tool $command)
+   (let $values (collapse (eval $command))
+      (case (if (get-state &preserve-tool-errors) $values ()) (
+          (((Error $failed $reason)) (Error $failed $reason))
+          ($_ (py-call (helper.normalize_string $values)))))))
+
 (= (collectTools)
    (py-call (providers.getTools (getSkills))))
 
@@ -105,10 +113,14 @@
                              (if (> (string_length $msgrcv) 0) (change-state! &prevmsg $msgrcv) _)))
              ($msg (get-state &prevmsg))
              ($loopSignal (context-event (Input $msg $msgnew)))
-             ($_ (if (and (> $k 1) $msgnew) (change-state! &loops (maxNewInputLoops)) _))
-             ($prompt (getContext)))
+             ($handled (== $loopSignal (ContextHandled)))
+             ($_ (if (and (not $handled) (and (> $k 1) $msgnew))
+                    (change-state! &loops (maxNewInputLoops)) _))
+             ($prompt (if $handled "" (getContext))))
 
-         (if (> (get-state &loops) 0)
+         ; A clarification or failed admission may ask for an identical retry.
+         (if $handled (change-state! &prevmsg "")
+           (if (> (get-state &loops) 0)
              (let* (($_ (change-state! &nextWakeAt (+ (get_time) (wakeupInterval))))
                     ($_ (log INFO "loop" $loopSignal))
                     ($system (llmRequestMessage role "system" content $prompt))
@@ -133,7 +145,7 @@
                                       (let ($callid $s) (superpose $resp)
                                         (let $result
                                           (if (HandleError (quote $s) $error) $error
-                                            (let $rc (catch (let $R (collapse (eval $s)) (py-call (helper.normalize_string $R))))
+                                            (let $rc (catch (execute-tool $s))
                                               (if (HandleError $rc $error) $error (strings-concat ("SUCCESS, RETURN: " $rc)))))
                                           (progn
                                             ($_ (log INFO "loop" (COMMAND_RETURN: ((quote $s) $result))))
@@ -143,11 +155,11 @@
                                             (quote $s)))))))))
                         (progn
                           (if (or $msgnew (not (== $sexpr ()))) (addToHistory $msg $sexpr $msgnew) _)
-                          (context-event (AfterTools $requestContext $sexpr (get-state &command-batch-results)))
-                          (change-state! &lastresults (string-safe (repr (get-state &command-batch-results))))))
+                          (change-state! &lastresults (string-safe (repr (get-state &command-batch-results))))
+                          (context-event (AfterTools $requestContext $sexpr (get-state &command-batch-results)))))
              (if (> (get_time) (get-state &nextWakeAt))
                  (change-state! &loops (+ 1 (maxWakeLoops)))
-                 (context-event Idle))))
+                 (context-event Idle)))))
 
       (sleep (sleepInterval))
                       (cut)
