@@ -4,6 +4,7 @@
    (joinPath ((projectRootDirectory) "plugins" "context")))
 
 !(import! &plugin-context (joinPath ((contextPluginDirectory) "contextframe")))
+!(import! &plugin-context (joinPath ((contextPluginDirectory) "task_frames")))
 !(import! &plugin-context (joinPath ((contextPluginDirectory) "contextframeskill")))
 
 (= (loadOmegaPlugin)
@@ -13,7 +14,11 @@
          (progn
            ; Unlike import!, py-call propagates dependency errors to stop startup.
            (py-call (importlib.import_module "frame_helpers"))
-           (py-call (importlib.import_module "frame_relation"))
+           (py-call (importlib.import_module "task_routing"))
+           (change-state! &task-router (py-call (task_routing.TaskRouter)))
+           (change-state! &task-feedback ())
+           (change-state! &task-instruction "")
+           (change-state! &task-transition ())
            (initContextFrame)
            (register-context-frame-skills)
            (add-prompt-extension context-frame-skills
@@ -23,17 +28,16 @@
          (log INFO "context-plugin" "Context frames are disabled"))))
 
 (= (context-frame-provider (Input $message $isNew))
-   (let $hadFrame (if $isNew (cfv2-has-current-frame) False)
-     (progn
-       (if $isNew (ctx-ingest-user-message $message) ())
-       (if (not (ctx-has-active-goals)) (ctx-maintain-frame) ())
-       (if $isNew
-           (if $hadFrame
-               "NEW_INPUT_HAS_BEEN_ADMITTED_AS_ACTIVE_FRAME. Continue current frame or switch-frame to a higher-priority admitted frame if appropriate."
-               "NEW_INPUT_HAS_BEEN_ADMITTED_AS_ACTIVE_FRAME.")
-           (if (cfv2-has-current-frame)
-               "NO NEW USER INPUT. Continue only if the context frame contains an active useful goal or select relevant frame from the active space."
-               "NO NEW USER INPUT. No active frame. Consider switching your mode to pursue frames registered with mode = Slow or create a new autonomous goal.")))))
+   (if $isNew (once (task-admit $message))
+       (progn
+         (task-schedule)
+         (case (get-state &cfv2-current-source) (
+            (UserDirective
+               (py-str ("NO NEW USER INPUT. Continue the current task. "
+                        "Check previous tool results and avoid repeating a reply."
+                        (newline) (get-state &task-instruction))))
+            (AgentDirective "NO NEW USER INPUT. Continue the current autonomous task.")
+            ($_ "NO NEW USER INPUT. No runnable task. Consider useful autonomous work."))))))
 
 (= (context-frame-provider Prompt)
    (py-str ("RUNTIME-PROMPT: " (getContextFramePrompt) (newline)
@@ -41,16 +45,20 @@
             "CURRENT_CONTEXT_FRAME_S_EXPR: " (contextFrameForPrompt))))
 
 (= (context-frame-provider BeforeRequest)
-   (get-state &cfv2-current-frame-id))
+   (progn
+      (change-state! &task-transition ())
+      (change-state! &preserve-tool-errors (== (get-state &cfv2-current-source) UserDirective))
+      (cfv2-root-current-frame-id)))
 
 (= (context-frame-provider (AfterTools $frameID $commands $results))
    (progn
+     (change-state! &preserve-tool-errors False)
      (ctx-record-command-batch-for-frame $frameID $commands $results)
-     (ctx-maintain-frame)
+     (once (task-after-tools $frameID $commands))
      ()))
 
 (= (context-frame-provider Idle)
-   (if (== (get-state &cfv2-root-mode) Fast) (switch-mode) ()))
+   (if (cfv2-has-current-frame) () (cfv2-set-root-mode Slow)))
 
 (= (getContextFramePrompt)
    (let $path (joinPath ((contextPluginDirectory) "prompt_context_frame.txt"))
