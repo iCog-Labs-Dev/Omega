@@ -29,6 +29,20 @@
        0)
 
 !(test (progn
+         (contains-text (getSkillRules) "Non-Axiomatic Logic"))
+       False)
+
+!(test (progn
+         (add-skill test-metta "Evaluate MeTTa. Example NAL: metta (|- ...). Example PLN: metta (|~ ...)." (sexpression))
+         (contains-text (getSkills) "Example NAL: metta (|- ...). Example PLN: metta (|~ ...)."))
+       True)
+
+!(test (progn
+         (remove-skill test-metta)
+         (contains-text (getSkills) "Example NAL: metta (|- ...). Example PLN: metta (|~ ...)."))
+       False)
+
+!(test (progn
          (add-prompt-extension test-prompt "TEST PROMPT EXTENSION")
          (contains-text (getPromptExtensions) "TEST PROMPT EXTENSION"))
        True)
