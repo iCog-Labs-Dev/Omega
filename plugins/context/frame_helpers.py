@@ -420,32 +420,67 @@ def cfv2_refs_completed_after(index_repr, date_prefix) -> str:
     return "(" + " ".join(refs) + ")"
 
 
-def cfv2_select_next_frame_id(index_repr, root_mode="Fast") -> str:
-    """Select highest-priority active frame matching root mode from FrameRef space.
-
-    If multiple FrameRefs exist for a frame, the last one wins. This supports append-only refs.
-    """
-    mode = _unescape_repr_id(root_mode)
-    latest: Dict[str, Tuple[float, str, str, str]] = {}
-    for ref in _balanced_exprs(str(index_repr), "FrameRef"):
-        fields = _fields(ref, "frameID", "status", "frame-mode", "space", "priority")
-        fid = _unescape_repr_id(fields.get("frameID") or "")
-        status = _unescape_repr_id(fields.get("status") or "")
-        frame_mode = _unescape_repr_id(fields.get("frame-mode") or "")
-        space = _unescape_repr_id(fields.get("space") or "")
-        priority_raw = _unescape_repr_id(fields.get("priority") or "0")
-        try:
-            priority = float(priority_raw)
-        except Exception:
-            priority = 0.0
-        if fid:
-            latest[fid] = (priority, status, frame_mode, space)
+def cfv2_select_next_frame_id(candidates, root_mode="Fast") -> str:
+    """Select by priority using the last active reference for each frame."""
+    latest = {}
+    for frame_id, priority, space, mode in candidates:
+        if frame_id:
+            latest[frame_id] = (priority, space, mode)
 
     best_id = "NON"
     best_priority = float("-inf")
-    for fid, (priority, status, frame_mode, space) in latest.items():
-        if space == "Active" and status in {"Active", "Focused"} and frame_mode == mode:
-            if priority > best_priority:
-                best_priority = priority
-                best_id = fid
+    for frame_id, (priority, space, mode) in latest.items():
+        if space != "Active" or mode != root_mode:
+            continue
+        try:
+            priority = float(priority)
+        except (TypeError, ValueError):
+            priority = 0.0
+        if priority > best_priority:
+            best_priority = priority
+            best_id = frame_id
     return best_id
+
+
+def cfv2_result_page(entries: list[str], scope: str, position: str, limit: int) -> str | list[str]:
+    if not isinstance(position, str) or not re.fullmatch(r"[1-9][0-9]*(?:#[0-9]+)?", position):
+        return ["error", "Use a result position starting at 1 or a returned position#offset."]
+    if not entries:
+        return ["error", "No saved results are available."]
+    start, _, cursor = position.partition("#")
+    if len(start) > len(str(len(entries))) or int(start) > len(entries):
+        return ["error", "Result position is out of range."]
+    number = int(start)
+    first = entries[number - 1]
+    if len(cursor) > len(str(len(first))) or int(cursor or 0) >= len(first):
+        return ["error", "Result offset is out of range."]
+    offset = int(cursor or 0)
+
+    def format_page(text, next_position):
+        if next_position:
+            text += f'\nMORE RESULTS: (show-results "{scope}" "{next_position}")'
+        return text, len("SUCCESS, RETURN: " + normalize_string([text])) - limit
+
+    body = ""
+    page = None
+    for index in range(number, len(entries) + 1):
+        entry = entries[index - 1]
+        if len(entry) - offset > limit:
+            break
+        body += ("\n" if body else "") + entry[offset:]
+        candidate, overflow = format_page(body, index + 1 if index < len(entries) else None)
+        if overflow > 0:
+            break
+        page = candidate
+        offset = 0
+    if page:
+        return page
+
+    length = min(limit, len(first) - offset)
+    while length > 0:
+        end = offset + length
+        page, overflow = format_page(first[offset:end], f"{number}#{end}")
+        if overflow <= 0:
+            return page
+        length = max(length - overflow, length // 2)
+    return ["error", "maxFeedback is too small to return a result and continuation."]

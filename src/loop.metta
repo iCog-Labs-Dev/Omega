@@ -21,6 +21,7 @@
                (joinPath ((py-call (helper.projectRootDirectory)) memory)))
           (change-state! &prevmsg "")
           (change-state! &lastresults "")
+          (change-state! &preserve-tool-errors False)
           (change-state! &loops (maxNewInputLoops))
           (initContext)
           (messagesClear)
@@ -66,6 +67,43 @@
                                  True)))))
       ($else False))))
 
+(= (executeTool $command)
+   (let $toolResults (collapse (eval $command))
+      (case ((get-state &preserve-tool-errors) $toolResults) (
+         ((True ((Error $failed $reason))) (Error $failed $reason))
+         ((True ((BatchResult))) (BatchResult))
+         ($_ (strings-concat ("SUCCESS, RETURN: " (py-call (helper.normalize_string $toolResults)))))))))
+
+(= (resolveBatchResult $context $outputs)
+   (let* (($commands (collapse (let ($_ $command $_) (superpose $outputs) (quote $command))))
+          ($results (collapse
+             (let* ((($_ $command $value) (superpose $outputs))
+                    (True (!= $value (BatchResult))))
+                (COMMAND_RETURN (quote $command) $value))))
+          ($reply (context-event (ResolveBatch $context $commands $results))))
+      (if (HandleError $reply $error) $error $reply)))
+
+; A later tool can still veto an earlier request. Run each call once, then
+; use the same final feedback for its tool reply, log and frame history.
+(= (executeToolBatch $context $calls)
+   (let* (($outputs (collapse
+             (let* ((($callid $command) (superpose $calls))
+                    ($rc (if (HandleError (quote $command) $error) $error
+                             (let $value (catch (executeTool $command))
+                                (if (HandleError $value $error) $error $value)))))
+                ($callid (quote $command) $rc))))
+          ($batchResult (if (is-member ($_ $_ (BatchResult)) $outputs)
+                            (once (resolveBatchResult $context $outputs)) ())))
+      (collapse
+         (let* ((($callid $command $rc) (superpose $outputs))
+                ($result (if (== $rc (BatchResult)) $batchResult $rc)))
+            (progn
+               (log INFO "loop" (COMMAND_RETURN: ((quote $command) $result)))
+               (messagesAppend (llmToolCallResponseMessage role "tool" callid $callid content (last_chars $result (maxFeedback))))
+               (change-state! &command-batch-results
+                  (append (get-state &command-batch-results) ((COMMAND_RETURN (quote $command) $result))))
+               (quote $command))))))
+
 (= (collectTools)
    (py-call (providers.getTools (getSkills))))
 
@@ -105,10 +143,14 @@
                              (if (> (string_length $msgrcv) 0) (change-state! &prevmsg $msgrcv) _)))
              ($msg (get-state &prevmsg))
              ($loopSignal (context-event (Input $msg $msgnew)))
-             ($_ (if (and (> $k 1) $msgnew) (change-state! &loops (maxNewInputLoops)) _))
-             ($prompt (getContext)))
+             ($contextHandled (== $loopSignal (ContextHandled)))
+             ($_ (if (and (not $contextHandled) (and (> $k 1) $msgnew))
+                    (change-state! &loops (maxNewInputLoops)) _))
+             ($prompt (if $contextHandled "" (getContext))))
 
-         (if (> (get-state &loops) 0)
+         ; A clarification or failed admission may ask for an identical retry.
+         (if $contextHandled (change-state! &prevmsg "")
+           (if (> (get-state &loops) 0)
              (let* (($_ (change-state! &nextWakeAt (+ (get_time) (wakeupInterval))))
                     ($_ (log INFO "loop" $loopSignal))
                     ($system (llmRequestMessage role "system" content $prompt))
@@ -129,25 +171,14 @@
                               (progn (messagesAppend (llmToolCallMessage role "assistant"
                                                                         calls (llmResponseCalls $response)
                                                                         content "[TOOL CALL]"))
-                                (collapse
-                                      (let ($callid $s) (superpose $resp)
-                                        (let $result
-                                          (if (HandleError (quote $s) $error) $error
-                                            (let $rc (catch (let $R (collapse (eval $s)) (py-call (helper.normalize_string $R))))
-                                              (if (HandleError $rc $error) $error (strings-concat ("SUCCESS, RETURN: " $rc)))))
-                                          (progn
-                                            ($_ (log INFO "loop" (COMMAND_RETURN: ((quote $s) $result))))
-                                            (messagesAppend (llmToolCallResponseMessage role "tool" callid $callid content (last_chars $result (maxFeedback))))
-                                            (change-state! &command-batch-results
-                                              (append (get-state &command-batch-results) ((COMMAND_RETURN (quote $s) $result))))
-                                            (quote $s)))))))))
+                                (executeToolBatch $requestContext $resp)))))
                         (progn
                           (if (or $msgnew (not (== $sexpr ()))) (addToHistory $msg $sexpr $msgnew) _)
-                          (context-event (AfterTools $requestContext $sexpr (get-state &command-batch-results)))
-                          (change-state! &lastresults (string-safe (repr (get-state &command-batch-results))))))
+                          (change-state! &lastresults (string-safe (repr (get-state &command-batch-results))))
+                          (context-event (AfterTools $requestContext $sexpr (get-state &command-batch-results)))))
              (if (> (get_time) (get-state &nextWakeAt))
                  (change-state! &loops (+ 1 (maxWakeLoops)))
-                 (context-event Idle))))
+                 (context-event Idle)))))
 
       (sleep (sleepInterval))
                       (cut)

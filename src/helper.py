@@ -39,7 +39,6 @@ LLM_COMMANDS = {
     "show-completed-framespace",
     "show-current-frame",
     "show-frame-index",
-    "show-frame-relation",
     "show-root-frame",
     "switch-frame",
     "switch-mode",

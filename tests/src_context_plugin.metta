@@ -86,6 +86,9 @@
 
 !(change-state! &cfv2-root-mode Fast)
 !(context-event Idle)
+!(test (get-state &cfv2-root-mode) Fast)
+!(cfv2-clear-current-frame-cache)
+!(context-event Idle)
 !(test (get-state &cfv2-root-mode) Slow)
 
 ; Frames disabled: ordinary context and callback replacement.
@@ -142,7 +145,7 @@
          (translatePredicate (arg 1 $type $exceptionType))
          (translatePredicate (arg 2 $type $exception))
          (if (== $exceptionType ModuleNotFoundError)
-             (== (py-call (getattr $exception "name")) frame_relation)
+             (== (py-call (getattr $exception "name")) task_routing)
              False)))
       ($other False)))
    True)
